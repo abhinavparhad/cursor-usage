@@ -1,0 +1,15 @@
+node_modules/
+out/
+*.vsix
+.DS_Store
+.env
+.env.*
+!.env.example
+*.log
+smoke-output*.json
+smoke-output*.txt
+.cursor/
+*.pem
+*.key
+credentials.json
+.ovsx-token

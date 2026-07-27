@@ -1,0 +1,11 @@
+{
+  "updated": "2026-07-28",
+  "source": "https://cursor.com/docs/models-and-pricing",
+  "plans": {
+    "pro": { "label": "Pro", "priceUsd": 20, "otherModelsIncludedUsd": 20 },
+    "pro_plus": { "label": "Pro+", "priceUsd": 60, "otherModelsIncludedUsd": 70 },
+    "ultra": { "label": "Ultra", "priceUsd": 200, "otherModelsIncludedUsd": 400 },
+    "teams_standard": { "label": "Teams Standard", "priceUsd": 40, "otherModelsIncludedUsd": null },
+    "teams_premium": { "label": "Teams Premium", "priceUsd": 120, "otherModelsIncludedUsd": null }
+  }
+}

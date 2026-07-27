@@ -1,0 +1,21 @@
+{
+  "billingCycleStart": "2026-07-01T00:00:00.000Z",
+  "billingCycleEnd": "2026-08-01T00:00:00.000Z",
+  "planUsage": {
+    "limit": 2000,
+    "remaining": 1240,
+    "includedSpend": 760,
+    "bonusSpend": 100,
+    "totalSpend": 860,
+    "totalPercentUsed": 38,
+    "autoPercentUsed": 10,
+    "apiPercentUsed": 28
+  },
+  "spendLimitUsage": {
+    "individualUsed": 500,
+    "pooledLimit": 100000,
+    "pooledUsed": 5000,
+    "pooledRemaining": 95000,
+    "limitType": "team"
+  }
+}

@@ -1,0 +1,208 @@
+{
+  "name": "cursor-usage",
+  "displayName": "Cursor Usage",
+  "description": "Status bar meter for Cursor included + extra usage (unofficial)",
+  "version": "0.5.7",
+  "publisher": "abhinavp",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": ["Other"],
+  "activationEvents": ["onStartupFinished"],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "cursorUsage.openPanel",
+        "title": "Cursor Usage: Open Usage Panel"
+      },
+      {
+        "command": "cursorUsage.toggleExpand",
+        "title": "Cursor Usage: Toggle Status Expand"
+      },
+      {
+        "command": "cursorUsage.refresh",
+        "title": "Cursor Usage: Refresh"
+      },
+      {
+        "command": "cursorUsage.showDetails",
+        "title": "Cursor Usage: Show Details"
+      },
+      {
+        "command": "cursorUsage.copySnapshot",
+        "title": "Cursor Usage: Copy Snapshot"
+      },
+      {
+        "command": "cursorUsage.openDashboard",
+        "title": "Cursor Usage: Open Usage Dashboard"
+      },
+      {
+        "command": "cursorUsage.checkBestPractices",
+        "title": "Cursor Usage: Check Best Practices"
+      },
+      {
+        "command": "cursorUsage.resetAlerts",
+        "title": "Cursor Usage: Reset Alert State"
+      }
+    ],
+    "configuration": {
+      "title": "Cursor Usage",
+      "properties": {
+        "cursorUsage.pollIntervalSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 60,
+          "description": "How often to refresh usage (seconds)."
+        },
+        "cursorUsage.apiBaseUrl": {
+          "type": "string",
+          "default": "https://api2.cursor.sh"
+        },
+        "cursorUsage.stateDbPath": {
+          "type": "string",
+          "default": "",
+          "description": "Override path to Cursor state.vscdb (empty = auto)."
+        },
+        "cursorUsage.pricingUrl": {
+          "type": "string",
+          "default": "",
+          "description": "Optional HTTPS URL for remote pricing.json."
+        },
+        "cursorUsage.warningRemainingPercent": {
+          "type": "number",
+          "default": 20
+        },
+        "cursorUsage.criticalRemainingPercent": {
+          "type": "number",
+          "default": 10
+        },
+        "cursorUsage.includedModelKey": {
+          "type": "string",
+          "default": "gpt-4"
+        },
+        "cursorUsage.displayFormat": {
+          "type": "string",
+          "default": "remaining",
+          "enum": ["remaining", "fraction"]
+        },
+        "cursorUsage.startExpanded": {
+          "type": "boolean",
+          "default": false,
+          "description": "Start with expanded status bar detail."
+        },
+        "cursorUsage.lockView": {
+          "type": "boolean",
+          "default": false,
+          "description": "Pin view — click will not toggle expand/collapse."
+        },
+        "cursorUsage.alertsEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show toast alerts when thresholds are crossed."
+        },
+        "cursorUsage.alertExtraUsd": {
+          "type": "number",
+          "default": 50,
+          "minimum": 0,
+          "description": "Alert when your extra/on-demand spend reaches this USD. 0 = disable."
+        },
+        "cursorUsage.alertTeamPoolPercent": {
+          "type": "number",
+          "default": 80,
+          "minimum": 0,
+          "maximum": 100,
+          "description": "Alert when team pool used % reaches this. 0 = disable."
+        },
+        "cursorUsage.alertIncludedExhausted": {
+          "type": "boolean",
+          "default": true,
+          "description": "Alert once when included API allowance hits $0."
+        },
+        "cursorUsage.deltaWindowHours": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0.25,
+          "description": "Window for spend delta (hours) shown as +$X/h."
+        },
+        "cursorUsage.bestPracticesEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Scan recent usage for cost best-practice violations (-fast, long chats, etc)."
+        },
+        "cursorUsage.bpNotify": {
+          "type": "boolean",
+          "default": true,
+          "description": "Toast when best-practice issues are found (max 2/day per rule)."
+        },
+        "cursorUsage.bpLookbackHours": {
+          "type": "number",
+          "default": 24,
+          "minimum": 1,
+          "description": "How far back to scan events for best-practice checks."
+        },
+        "cursorUsage.bpWarnFast": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn on -fast model variants (same quality, ~2.4–2.7× cost)."
+        },
+        "cursorUsage.bpWarnLongChat": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn on long-lived chats (many turns or long span)."
+        },
+        "cursorUsage.bpLongChatMaxRequests": {
+          "type": "number",
+          "default": 30,
+          "minimum": 5
+        },
+        "cursorUsage.bpLongChatMaxHours": {
+          "type": "number",
+          "default": 24,
+          "minimum": 1
+        },
+        "cursorUsage.bpWarnExpensiveShort": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn when premium/thinking models return very short answers."
+        },
+        "cursorUsage.bpShortOutputTokens": {
+          "type": "number",
+          "default": 800,
+          "minimum": 50
+        },
+        "cursorUsage.bpWarnPremiumHeavy": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn when a high share of requests use heavy models instead of default."
+        },
+        "cursorUsage.bpPremiumSharePercent": {
+          "type": "number",
+          "default": 40,
+          "minimum": 10,
+          "maximum": 100
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p .",
+    "watch": "tsc -watch -p .",
+    "test": "npm run compile && mkdir -p out/test/fixtures && cp src/test/fixtures/period-usage.json src/test/fixtures/state.vscdb out/test/fixtures/ && node --test $(find out/test -name '*.test.js')",
+    "fixture:db": "node src/test/fixtures/make-state-db.mjs",
+    "live-smoke": "npm run compile && node out/scripts/live-smoke.js",
+    "package": "vsce package --allow-missing-repository",
+    "publish:ovsx": "ovsx publish -p \"$OVSX_TOKEN\"",
+    "vscode:prepublish": "npm run compile"
+  },
+  "dependencies": {
+    "sql.js": "^1.12.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.0.0",
+    "ovsx": "^0.10.0",
+    "typescript": "^5.5.0"
+  }
+}
