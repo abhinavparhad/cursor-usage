@@ -1,18 +1,35 @@
 {
   "name": "cursor-usage",
   "displayName": "Cursor Usage",
-  "description": "Status bar meter for Cursor included + extra usage (unofficial)",
-  "version": "0.5.8",
+  "description": "Unofficial status bar + panel for Cursor included, on-demand, and team pool spend — with cost best-practice nags.",
+  "version": "0.6.0",
   "publisher": "abhinavparhad",
   "author": {
     "name": "Abhinav Parhad",
     "url": "https://www.linkedin.com/in/abhinavparhad/"
   },
+  "homepage": "https://www.linkedin.com/in/abhinavparhad/",
+  "qna": "https://www.linkedin.com/in/abhinavparhad/",
   "license": "MIT",
+  "keywords": [
+    "cursor",
+    "usage",
+    "billing",
+    "spend",
+    "cost",
+    "tokens",
+    "team pool",
+    "on-demand"
+  ],
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#1a1a20",
+    "theme": "dark"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["Other"],
+  "categories": ["Other", "Visualization"],
   "activationEvents": ["onStartupFinished"],
   "main": "./out/extension.js",
   "contributes": {

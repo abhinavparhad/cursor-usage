@@ -12,11 +12,13 @@ npm run compile
 npm run package
 ```
 
-In Cursor: **Extensions → … → Install from VSIX…** → `cursor-usage-0.5.8.vsix` → reload.
+In Cursor: **Extensions → … → Install from VSIX…** → `cursor-usage-0.6.0.vsix` → reload.
+
+If an older install shows identifier `abhinavp.cursor-usage`, uninstall that first — publisher is now **`abhinavparhad`** (id `abhinavparhad.cursor-usage`).
 
 Panel: progress meters (included / extra / team), billing cycle start + reset, per-model token % and cost %.
 
-Extension id after Open VSX publish: `abhinavparhad.cursor-usage`.
+Extension id: `abhinavparhad.cursor-usage`.
 
 ## Status bar
 
@@ -91,7 +93,7 @@ Namespace must match publisher `abhinavparhad`:
 export OVSX_TOKEN=...   # from https://open-vsx.org/user-settings/tokens
 npx ovsx create-namespace abhinavparhad -p "$OVSX_TOKEN"
 npm run package
-npx ovsx publish cursor-usage-0.5.8.vsix -p "$OVSX_TOKEN"
+npx ovsx publish cursor-usage-0.6.0.vsix -p "$OVSX_TOKEN"
 ```
 
 ## Say hi
