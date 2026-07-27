@@ -18,7 +18,7 @@
 - Status numbers from API cents/requests only — never recompute from model $/MTok tables.
 - Teams seats supported (same endpoints); no Enterprise Admin API / team-wide spend.
 - Build order: **E2E pipeline test green before status-bar shell**.
-- Publisher placeholder: `abhinavp` (change before Open VSX publish if needed).
+- Publisher: `abhinavparhad`
 - License: MIT. Unofficial; not affiliated with Cursor.
 
 ---
@@ -64,7 +64,7 @@
   "displayName": "Cursor Usage",
   "description": "Status bar meter for remaining Cursor included usage (unofficial)",
   "version": "0.1.0",
-  "publisher": "abhinavp",
+  "publisher": "abhinavparhad",
   "license": "MIT",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],

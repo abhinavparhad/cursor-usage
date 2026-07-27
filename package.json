@@ -3,7 +3,11 @@
   "displayName": "Cursor Usage",
   "description": "Status bar meter for Cursor included + extra usage (unofficial)",
   "version": "0.5.7",
-  "publisher": "abhinavp",
+  "publisher": "abhinavparhad",
+  "author": {
+    "name": "Abhinav Parhad",
+    "url": "https://www.linkedin.com/in/abhinavparhad/"
+  },
   "license": "MIT",
   "engines": {
     "vscode": "^1.85.0"

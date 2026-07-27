@@ -12,9 +12,11 @@ npm run compile
 npm run package
 ```
 
-In Cursor: **Extensions → … → Install from VSIX…** → `cursor-usage-0.5.0.vsix` → reload.
+In Cursor: **Extensions → … → Install from VSIX…** → `cursor-usage-0.5.7.vsix` → reload.
 
 Panel: progress meters (included / extra / team), billing cycle start + reset, per-model token % and cost %.
+
+Extension id after Open VSX publish: `abhinavparhad.cursor-usage`.
 
 ## Status bar
 
@@ -83,9 +85,15 @@ npm run live-smoke   # uses your real Cursor login; prints live spend — do not
 
 ## Publish Open VSX
 
+Namespace must match publisher `abhinavparhad`:
+
 ```bash
-npm i -g ovsx   # or use local npx
 export OVSX_TOKEN=...   # from https://open-vsx.org/user-settings/tokens
+npx ovsx create-namespace abhinavparhad -p "$OVSX_TOKEN"
 npm run package
-npx ovsx publish -p "$OVSX_TOKEN"
+npx ovsx publish cursor-usage-0.5.7.vsix -p "$OVSX_TOKEN"
 ```
+
+## Say hi
+
+Ideas, bugs, or just curious how the spend meters work — ping me on [LinkedIn](https://www.linkedin.com/in/abhinavparhad/). Happy to chat.
