@@ -1,8 +1,8 @@
 {
   "name": "cursor-usage",
   "displayName": "Cursor Usage",
-  "description": "Unofficial status bar + panel for Cursor included, on-demand, and team pool spend — with cost best-practice nags.",
-  "version": "0.6.0",
+  "description": "Real-time Cursor spend meter: included, on-demand, team pool, session cost, background agent tracking, and best-practice alerts.",
+  "version": "0.7.1",
   "publisher": "abhinavparhad",
   "author": {
     "name": "Abhinav Parhad",
@@ -19,7 +19,10 @@
     "cost",
     "tokens",
     "team pool",
-    "on-demand"
+    "on-demand",
+    "session cost",
+    "background agent",
+    "budget"
   ],
   "icon": "media/icon.png",
   "galleryBanner": {
@@ -29,8 +32,13 @@
   "engines": {
     "vscode": "^1.85.0"
   },
-  "categories": ["Other", "Visualization"],
-  "activationEvents": ["onStartupFinished"],
+  "categories": [
+    "Other",
+    "Visualization"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
   "main": "./out/extension.js",
   "contributes": {
     "commands": [
@@ -105,7 +113,10 @@
         "cursorUsage.displayFormat": {
           "type": "string",
           "default": "remaining",
-          "enum": ["remaining", "fraction"]
+          "enum": [
+            "remaining",
+            "fraction"
+          ]
         },
         "cursorUsage.startExpanded": {
           "type": "boolean",
@@ -213,7 +224,7 @@
     "fixture:db": "node src/test/fixtures/make-state-db.mjs",
     "live-smoke": "npm run compile && node out/scripts/live-smoke.js",
     "package": "vsce package --allow-missing-repository",
-    "publish:ovsx": "ovsx publish -p \"$OVSX_TOKEN\"",
+    "publish:ovsx": "ovsx publish cursor-usage-$npm_package_version.vsix -p \"$OVSX_TOKEN\"",
     "vscode:prepublish": "npm run compile"
   },
   "dependencies": {

@@ -19,6 +19,7 @@ export type UsageEventRow = {
   tokens: number;
   costLabel: string;
   chargedCents: number | null;
+  isHeadless: boolean;
 };
 
 export type AggregatedUsage = {
@@ -159,7 +160,7 @@ export function parseEvents(json: unknown): EventsPage {
 
     const usageBased = str(raw.usageBasedCosts);
     const charged = raw.chargedCents != null ? num(raw.chargedCents) : null;
-    let costLabel = "—";
+    let costLabel = "-";
     if (usageBased && usageBased !== "-") costLabel = usageBased.startsWith("$") ? `US${usageBased}` : usageBased;
     else if (typeLabel === "On-Demand" && charged != null && charged > 0) {
       costLabel = formatUsdFromCents(charged);
@@ -173,6 +174,7 @@ export function parseEvents(json: unknown): EventsPage {
       tokens,
       costLabel,
       chargedCents: charged,
+      isHeadless: raw.isHeadless === true,
     });
   }
   return { total: num(json.totalUsageEventsCount) || events.length, events };
@@ -231,6 +233,32 @@ export function modelShares(models: ModelAgg[]): {
       costCents: m.totalCents,
       costPct: totalCost > 0 ? (m.totalCents / totalCost) * 100 : 0,
     }));
+}
+
+/** Background agent vs interactive cost split from events. */
+export function agentCostSplit(events: UsageEventRow[]): {
+  agentCostCents: number;
+  agentTokens: number;
+  agentRequests: number;
+  interactiveCostCents: number;
+  interactiveTokens: number;
+  interactiveRequests: number;
+} {
+  let agentCostCents = 0, agentTokens = 0, agentRequests = 0;
+  let interactiveCostCents = 0, interactiveTokens = 0, interactiveRequests = 0;
+  for (const e of events) {
+    const cost = e.chargedCents ?? 0;
+    if (e.isHeadless) {
+      agentCostCents += cost;
+      agentTokens += e.tokens;
+      agentRequests++;
+    } else {
+      interactiveCostCents += cost;
+      interactiveTokens += e.tokens;
+      interactiveRequests++;
+    }
+  }
+  return { agentCostCents, agentTokens, agentRequests, interactiveCostCents, interactiveTokens, interactiveRequests };
 }
 
 /** Split models into Cursor (tier 2) vs Other (tier 1), fallback by name heuristics */

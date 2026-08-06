@@ -9,6 +9,7 @@ function emptySnapshot(fetchedAt: number, stale: boolean, source: string[]): Usa
     onDemandUsedCents: null,
     onDemandLimitCents: null,
     bonusSpendCents: null,
+    pastIncludedCents: null,
     totalSpendCents: null,
     teamPoolUsedCents: null,
     teamPoolLimitCents: null,
@@ -68,6 +69,13 @@ export function mergePartials(
     used = Math.max(0, limit - remaining);
   }
 
+  const bonusSpendCents = firstDefined(partials.map((p) => p.bonusSpendCents));
+  const totalSpendCents = firstDefined(partials.map((p) => p.totalSpendCents));
+  let pastIncludedCents = firstDefined(partials.map((p) => p.pastIncludedCents));
+  if (pastIncludedCents == null && totalSpendCents != null && used != null) {
+    pastIncludedCents = Math.max(0, totalSpendCents - used);
+  }
+
   return {
     kind,
     used,
@@ -75,8 +83,9 @@ export function mergePartials(
     remaining,
     onDemandUsedCents: firstDefined(partials.map((p) => p.onDemandUsedCents)),
     onDemandLimitCents: firstDefined(partials.map((p) => p.onDemandLimitCents)),
-    bonusSpendCents: firstDefined(partials.map((p) => p.bonusSpendCents)),
-    totalSpendCents: firstDefined(partials.map((p) => p.totalSpendCents)),
+    bonusSpendCents,
+    pastIncludedCents,
+    totalSpendCents,
     teamPoolUsedCents: firstDefined(partials.map((p) => p.teamPoolUsedCents)),
     teamPoolLimitCents: firstDefined(partials.map((p) => p.teamPoolLimitCents)),
     teamPoolRemainingCents: firstDefined(partials.map((p) => p.teamPoolRemainingCents)),

@@ -12,6 +12,7 @@ function snap(over: Partial<UsageSnapshot> = {}): UsageSnapshot {
     onDemandUsedCents: 6000,
     onDemandLimitCents: null,
     bonusSpendCents: null,
+    pastIncludedCents: null,
     totalSpendCents: null,
     teamPoolUsedCents: 850000,
     teamPoolLimitCents: 1000000,

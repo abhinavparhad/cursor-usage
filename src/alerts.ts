@@ -45,7 +45,7 @@ export function evaluateAlerts(
       out.push({
         id,
         message:
-          "Cursor Usage: your included allowance is fully used — further usage is on-demand / team pool.",
+          "Cursor Usage: your included allowance is fully used. Further usage is on-demand or team pool.",
       });
     }
   }
@@ -57,7 +57,7 @@ export function evaluateAlerts(
       if (!alreadyFired.has(id)) {
         out.push({
           id,
-          message: `Cursor Usage: your on-demand (extra) spend is $${(snapshot.onDemandUsedCents / 100).toFixed(2)} (alert at ≥ $${cfg.extraUsd}).`,
+          message: `Cursor Usage: your on-demand spend is $${(snapshot.onDemandUsedCents / 100).toFixed(2)} (alert at ≥ $${cfg.extraUsd}).`,
         });
       }
     }
@@ -75,7 +75,7 @@ export function evaluateAlerts(
       if (!alreadyFired.has(id)) {
         out.push({
           id,
-          message: `Cursor Usage: team pool is at ${pct.toFixed(0)}% ($${(snapshot.teamPoolUsedCents / 100).toFixed(0)} / $${(snapshot.teamPoolLimitCents / 100).toFixed(0)}) — alert at ≥ ${cfg.teamPoolPercent}%.`,
+          message: `Cursor Usage: team pool is at ${pct.toFixed(0)}% ($${(snapshot.teamPoolUsedCents / 100).toFixed(0)} / $${(snapshot.teamPoolLimitCents / 100).toFixed(0)}; alert at ≥ ${cfg.teamPoolPercent}%).`,
         });
       }
     }

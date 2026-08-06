@@ -104,17 +104,31 @@ export function formatStatusText(
     const inclRatio = includedUsedRatio(snapshot);
     const inclBar = progressBar(inclRatio, barWidth);
     const extra = snapshot.onDemandUsedCents;
+    const pastIncluded = snapshot.pastIncludedCents;
     const teamRatio = teamUsedRatio(snapshot);
 
     if (!expanded) {
       if (snapshot.remaining <= 0) {
-        const extraBit =
-          extra != null && extra > 0 ? ` +${centsToUsdCompact(extra)}` : " limit";
+        const bar =
+          teamRatio != null ? progressBar(teamRatio, barWidth) : inclBar;
+        // Prefer personal billable on-demand; else this seat's spend past included (not team pool)
+        const seatExtra = extra != null && extra > 0 ? extra : pastIncluded;
+        let extraBit = " limit";
+        if (seatExtra != null && seatExtra > 0) {
+          extraBit =
+            extra != null && extra > 0
+              ? ` +${centsToUsdCompact(extra)}`
+              : ` ~${centsToUsdCompact(seatExtra)}`;
+        } else if (snapshot.teamPoolUsedCents != null && snapshot.teamPoolUsedCents > 0) {
+          extraBit = ` team ${centsToUsdCompact(snapshot.teamPoolUsedCents)}`;
+        }
         const d =
           delta?.extraDeltaCents != null && delta.extraDeltaCents !== 0
             ? ` ${formatDeltaSigned(delta.extraDeltaCents)}/h`
-            : "";
-        core = `${inclBar}${extraBit}${d}`;
+            : delta?.teamDeltaCents != null && delta.teamDeltaCents !== 0
+              ? ` ${formatDeltaSigned(delta.teamDeltaCents)}/h`
+              : "";
+        core = `${bar}${extraBit}${d}`;
       } else if (displayFormat === "fraction" && snapshot.used != null) {
         core = `${inclBar} ${centsToUsdCompact(snapshot.used)}/${centsToUsdCompact(snapshot.limit)}`;
       } else {
@@ -129,7 +143,9 @@ export function formatStatusText(
           delta?.extraDeltaCents != null && delta.extraDeltaCents !== 0
             ? ` (${formatDeltaSigned(delta.extraDeltaCents)}/h)`
             : "";
-        parts.push(`+${centsToUsdCompact(extra)} extra${d}`);
+        parts.push(`+${centsToUsdCompact(extra)} on-demand${d}`);
+      } else if (pastIncluded != null && pastIncluded > 0) {
+        parts.push(`~${centsToUsdCompact(pastIncluded)} past incl`);
       }
       if (teamRatio != null && snapshot.teamPoolUsedCents != null && snapshot.teamPoolLimitCents != null) {
         const td =
@@ -171,11 +187,12 @@ export function formatStatusText(
 export function formatTooltipMarkdown(
   snapshot: UsageSnapshot,
   planHint?: string,
-  delta?: SpendDelta | null
+  delta?: SpendDelta | null,
+  sessionCostCents?: number | null
 ): string {
   const lines: string[] = [
-    "**Cursor Usage** (unofficial)",
-    "_Click opens Usage panel (models + tokens). Command palette: Toggle Status Expand._",
+    "**Cursor Usage**",
+    "_Click to open the Usage panel._",
   ];
 
   if (snapshot.kind === "cents" && snapshot.used != null && snapshot.limit != null) {
@@ -183,7 +200,9 @@ export function formatTooltipMarkdown(
     lines.push(
       `Included: \`${progressBar(ratio, 12)}\` ${centsToUsd(snapshot.used)} / ${centsToUsd(snapshot.limit)}`
     );
-    lines.push("_API / Other Models pool — not seat subscription price_");
+    if (snapshot.remaining != null && snapshot.remaining <= 0) {
+      lines.push("_Included allowance used up._");
+    }
   } else if (snapshot.kind === "requests" && snapshot.used != null && snapshot.limit != null) {
     lines.push(`Included requests: ${snapshot.used} / ${snapshot.limit}`);
   }
@@ -193,13 +212,18 @@ export function formatTooltipMarkdown(
       snapshot.onDemandLimitCents != null ? ` / ${centsToUsd(snapshot.onDemandLimitCents)}` : "";
     const d =
       delta?.extraDeltaCents != null ? ` · ${formatDeltaSigned(delta.extraDeltaCents)} vs ~1h ago` : "";
-    lines.push(`Your extra / on-demand: **${centsToUsd(snapshot.onDemandUsedCents)}**${lim}${d}`);
+    lines.push(`On-demand: **${centsToUsd(snapshot.onDemandUsedCents)}**${lim}${d}`);
+  }
+  if (snapshot.pastIncludedCents != null && snapshot.pastIncludedCents > 0) {
+    lines.push(
+      `Usage past included: **${centsToUsd(snapshot.pastIncludedCents)}** _(your seat, mostly bonus, not billed)_`
+    );
   }
   if (snapshot.bonusSpendCents != null && snapshot.bonusSpendCents > 0) {
-    lines.push(`Bonus (provider free): ${centsToUsd(snapshot.bonusSpendCents)}`);
+    lines.push(`Free bonus: ${centsToUsd(snapshot.bonusSpendCents)}`);
   }
   if (snapshot.totalSpendCents != null) {
-    lines.push(`Total seat spend (incl+bonus): ${centsToUsd(snapshot.totalSpendCents)}`);
+    lines.push(`Total usage value: ${centsToUsd(snapshot.totalSpendCents)}`);
   }
   if (snapshot.teamPoolUsedCents != null && snapshot.teamPoolLimitCents != null) {
     const tr = teamUsedRatio(snapshot) ?? 0;
@@ -210,18 +234,18 @@ export function formatTooltipMarkdown(
     const d =
       delta?.teamDeltaCents != null ? ` · ${formatDeltaSigned(delta.teamDeltaCents)} vs ~1h ago` : "";
     lines.push(
-      `Team pool: \`${progressBar(tr, 12)}\` ${centsToUsd(snapshot.teamPoolUsedCents)} / ${centsToUsd(snapshot.teamPoolLimitCents)}${rem}${d}`
+      `Team pool (shared): \`${progressBar(tr, 12)}\` ${centsToUsd(snapshot.teamPoolUsedCents)} / ${centsToUsd(snapshot.teamPoolLimitCents)}${rem}${d}`
     );
   }
 
   const reset = cycleCountdown(snapshot.billingCycleEnd);
-  if (reset) lines.push(`Billing cycle: ${reset}`);
+  if (reset) lines.push(`Cycle ${reset}`);
 
   if (snapshot.autoPercentUsed != null || snapshot.apiPercentUsed != null) {
     const auto =
-      snapshot.autoPercentUsed != null ? `${snapshot.autoPercentUsed.toFixed(0)}% Auto/Cursor` : null;
+      snapshot.autoPercentUsed != null ? `${snapshot.autoPercentUsed.toFixed(0)}% Auto` : null;
     const api =
-      snapshot.apiPercentUsed != null ? `${snapshot.apiPercentUsed.toFixed(0)}% API models` : null;
+      snapshot.apiPercentUsed != null ? `${snapshot.apiPercentUsed.toFixed(0)}% API` : null;
     lines.push([auto, api].filter(Boolean).join(" · "));
   }
 
@@ -235,7 +259,10 @@ export function formatTooltipMarkdown(
     );
   }
   if (planHint) lines.push(planHint);
-  if (snapshot.stale) lines.push("_Showing last good snapshot (stale)._");
+  if (snapshot.stale) lines.push("_Showing cached data._");
+  if (sessionCostCents != null && sessionCostCents > 0) {
+    lines.push(`This session: ${centsToUsd(sessionCostCents)}`);
+  }
   lines.push(`Updated: ${new Date(snapshot.fetchedAt).toISOString()}`);
   return lines.join("\n\n");
 }
@@ -251,6 +278,102 @@ export function formatDetailsPlain(
     .replace(/`/g, "");
 }
 
+/** Plain-English “At a glance” lines for the Usage panel. */
+export function buildGlanceLines(
+  snapshot: UsageSnapshot,
+  delta?: SpendDelta | null
+): string[] {
+  const lines: string[] = [];
+
+  lines.push(
+    "Billing order: included allowance → free bonus (not billed) → on-demand (billed)."
+  );
+
+  if (snapshot.kind === "cents" && snapshot.used != null && snapshot.limit != null && snapshot.limit > 0) {
+    const left = snapshot.remaining ?? Math.max(0, snapshot.limit - snapshot.used);
+    if (left <= 0) {
+      lines.push(
+        `Included: ${centsToUsd(snapshot.used)} / ${centsToUsd(snapshot.limit)}. Used up.`
+      );
+    } else {
+      const unusedPct = ((left / snapshot.limit) * 100).toFixed(0);
+      lines.push(
+        `Included API pool: ${centsToUsd(snapshot.used)} of ${centsToUsd(snapshot.limit)} used (${unusedPct}% still left). Separate from model usage % below.`
+      );
+    }
+  }
+
+  if (snapshot.bonusSpendCents != null && snapshot.bonusSpendCents > 0) {
+    lines.push(
+      `Free bonus: ${centsToUsd(snapshot.bonusSpendCents)}. Promotional credits, not charged.`
+    );
+  }
+
+  if (snapshot.onDemandUsedCents != null) {
+    lines.push(
+      `Your on-demand: ${centsToUsd(snapshot.onDemandUsedCents)} billed this cycle.`
+    );
+  }
+  if (snapshot.pastIncludedCents != null && snapshot.pastIncludedCents > 0) {
+    lines.push(
+      `Your usage past included: ${centsToUsd(snapshot.pastIncludedCents)} (mostly bonus, not the shared team pool).`
+    );
+  }
+  if (
+    snapshot.onDemandUsedCents == null &&
+    (snapshot.pastIncludedCents == null || snapshot.pastIncludedCents <= 0) &&
+    snapshot.teamPoolUsedCents != null &&
+    snapshot.teamPoolLimitCents != null &&
+    snapshot.teamPoolLimitCents > 0
+  ) {
+    lines.push(
+      "No personal on-demand charges this cycle. Team pool below is shared across your team."
+    );
+  }
+
+  if (
+    snapshot.teamPoolUsedCents != null &&
+    snapshot.teamPoolLimitCents != null &&
+    snapshot.teamPoolLimitCents > 0
+  ) {
+    const pct = (snapshot.teamPoolUsedCents / snapshot.teamPoolLimitCents) * 100;
+    lines.push(
+      `Team pool (shared): ${centsToUsd(snapshot.teamPoolUsedCents)} / ${centsToUsd(snapshot.teamPoolLimitCents)} (${pct.toFixed(0)}% used).`
+    );
+  }
+
+  if (snapshot.autoPercentUsed != null || snapshot.apiPercentUsed != null) {
+    const auto =
+      snapshot.autoPercentUsed != null
+        ? `Auto ${snapshot.autoPercentUsed.toFixed(0)}%`
+        : null;
+    const api =
+      snapshot.apiPercentUsed != null
+        ? `API models ${snapshot.apiPercentUsed.toFixed(0)}%`
+        : null;
+    const parts = [auto, api].filter(Boolean).join(" · ");
+    lines.push(parts);
+  }
+
+  if (delta?.extraDeltaCents != null) {
+    const amt = formatDeltaSigned(delta.extraDeltaCents);
+    lines.push(`Last hour: on-demand ${amt}.`);
+  }
+  if (delta?.teamDeltaCents != null) {
+    const amt = formatDeltaSigned(delta.teamDeltaCents);
+    lines.push(`Last hour: team pool ${amt}.`);
+  }
+
+  const reset = cycleCountdown(snapshot.billingCycleEnd);
+  if (reset && snapshot.billingCycleStart) {
+    const start = snapshot.billingCycleStart.slice(0, 10);
+    const end = snapshot.billingCycleEnd?.slice(0, 10) ?? "?";
+    lines.push(`Cycle: ${start} → ${end} (${reset}).`);
+  }
+
+  return lines;
+}
+
 /** Slack/paste friendly block */
 export function formatCopySnapshot(
   snapshot: UsageSnapshot,
@@ -262,7 +385,10 @@ export function formatCopySnapshot(
     lines.push(`Included: ${centsToUsd(snapshot.used)} / ${centsToUsd(snapshot.limit)}`);
   }
   if (snapshot.onDemandUsedCents != null) {
-    lines.push(`Extra: ${centsToUsd(snapshot.onDemandUsedCents)}`);
+    lines.push(`On-demand: ${centsToUsd(snapshot.onDemandUsedCents)}`);
+  }
+  if (snapshot.pastIncludedCents != null && snapshot.pastIncludedCents > 0) {
+    lines.push(`Past included: ${centsToUsd(snapshot.pastIncludedCents)}`);
   }
   if (snapshot.bonusSpendCents != null && snapshot.bonusSpendCents > 0) {
     lines.push(`Bonus: ${centsToUsd(snapshot.bonusSpendCents)}`);

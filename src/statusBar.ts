@@ -14,6 +14,7 @@ export class UsageStatusBar {
   private lastPlanHint: string | undefined;
   private lastDelta: SpendDelta | null = null;
   private findingCount = 0;
+  private sessionCostCents: number | null = null;
 
   constructor() {
     this.item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
@@ -45,6 +46,11 @@ export class UsageStatusBar {
 
   setFindingCount(n: number) {
     this.findingCount = n;
+    this.rerender();
+  }
+
+  setSessionCost(cents: number | null) {
+    this.sessionCostCents = cents;
     this.rerender();
   }
 
@@ -91,9 +97,9 @@ export class UsageStatusBar {
     }
     this.item.text = text;
     const tip = new vscode.MarkdownString(
-      formatTooltipMarkdown(snapshot, this.lastPlanHint, this.lastDelta) +
+      formatTooltipMarkdown(snapshot, this.lastPlanHint, this.lastDelta, this.sessionCostCents) +
         (this.findingCount > 0
-          ? `\n\n_$(bell) ${this.findingCount} best-practice issue(s) — click panel or run **Check Best Practices**._`
+          ? `\n\n_$(bell) ${this.findingCount} best-practice issue(s). Click panel or run **Check Best Practices**._`
           : "")
     );
     tip.isTrusted = false;
@@ -104,10 +110,19 @@ export class UsageStatusBar {
     const rem = remainingPercent(snapshot);
     const overIncluded =
       snapshot.kind === "cents" && snapshot.remaining != null && snapshot.remaining <= 0;
+    const teamPct =
+      snapshot.teamPoolLimitCents != null &&
+      snapshot.teamPoolLimitCents > 0 &&
+      snapshot.teamPoolUsedCents != null
+        ? (snapshot.teamPoolUsedCents / snapshot.teamPoolLimitCents) * 100
+        : null;
+
     if (overIncluded) {
-      this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
-      if (snapshot.onDemandUsedCents != null && snapshot.onDemandUsedCents > 0) {
+      // Included API pool empty — warn; red only if team pool is actually hot
+      if (teamPct != null && teamPct >= 100 - this.lastCrit) {
         this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.errorBackground");
+      } else {
+        this.item.backgroundColor = new vscode.ThemeColor("statusBarItem.warningBackground");
       }
     } else if (rem != null) {
       if (rem <= this.lastCrit) {

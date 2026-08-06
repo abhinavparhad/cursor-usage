@@ -141,8 +141,6 @@ export function parseDashboardPeriod(json: unknown): UsagePartial | null {
 
   const sl = isRecord(json.spendLimitUsage) ? json.spendLimitUsage : undefined;
   if (sl) {
-    // Your seat's chargeable usage beyond / against spend limits
-    partial.onDemandUsedCents = num(sl.individualUsed) ?? num(sl.totalSpend);
     const pooledLimit = num(sl.pooledLimit);
     const pooledUsed = num(sl.pooledUsed);
     const pooledRemaining = num(sl.pooledRemaining);
@@ -152,7 +150,25 @@ export function parseDashboardPeriod(json: unknown): UsagePartial | null {
       partial.teamPoolRemainingCents =
         pooledRemaining ?? (pooledUsed !== undefined ? Math.max(0, pooledLimit - pooledUsed) : undefined);
     }
-    // Only a real personal spend cap — never reuse team pooledLimit (that made Extra look like / $24k)
+    // Personal on-demand only when Cursor reports individualUsed.
+    // Never fall back to totalSpend/pooledUsed — that is the shared team pool and looks identical for every teammate.
+    const individualUsed = num(sl.individualUsed);
+    if (individualUsed !== undefined) {
+      partial.onDemandUsedCents = individualUsed;
+    } else {
+      const limitType = str(sl.limitType)?.toLowerCase();
+      const looksLikeTeamPool =
+        limitType === "team" ||
+        (pooledLimit !== undefined &&
+          pooledLimit > 0 &&
+          pooledUsed !== undefined &&
+          num(sl.totalSpend) === pooledUsed);
+      if (!looksLikeTeamPool) {
+        // Non-team: totalSpend is the seat's own overage
+        partial.onDemandUsedCents = num(sl.totalSpend);
+      }
+    }
+    // Only a real personal spend cap — never reuse team pooledLimit
     const individualLimit = num(sl.individualLimit);
     if (individualLimit !== undefined && individualLimit > 0) {
       partial.onDemandLimitCents = individualLimit;
@@ -279,4 +295,69 @@ export async function fetchUsageEventsRaw(
   );
   if (!res.ok) throw new Error(res.error || `HTTP ${res.status}`);
   return res.json;
+}
+
+/**
+ * Sum this account's billable on-demand (USAGE_BASED / On-Demand) for [startMs, endMs].
+ * Matches CSV Kind=On-Demand — not the shared team pool counter.
+ */
+export async function sumPersonalOnDemandCents(
+  apiBaseUrl: string,
+  token: string,
+  startMs: number,
+  endMs: number
+): Promise<number> {
+  let page = 1;
+  let sum = 0;
+  while (page <= 40) {
+    const json = await fetchUsageEventsRaw(apiBaseUrl, token, startMs, endMs, page, 100);
+    if (!isRecord(json)) break;
+    const rows = Array.isArray(json.usageEventsDisplay) ? json.usageEventsDisplay : [];
+    if (!rows.length) break;
+    for (const raw of rows) {
+      if (!isRecord(raw)) continue;
+      const kind = str(raw.kind) ?? "";
+      if (!kind.includes("USAGE_BASED") && !kind.includes("ON_DEMAND")) continue;
+      const charged = num(raw.chargedCents);
+      if (charged !== undefined) {
+        sum += charged;
+        continue;
+      }
+      const ub = str(raw.usageBasedCosts);
+      if (ub && ub !== "-") {
+        const n = Number(ub.replace(/[^0-9.]/g, ""));
+        if (Number.isFinite(n)) sum += n * 100;
+      }
+    }
+    const total = num(json.totalUsageEventsCount) ?? rows.length;
+    if (page * 100 >= total || rows.length < 100) break;
+    page++;
+  }
+  return Math.round(sum);
+}
+
+/** Fill personal on-demand from usage events when Cursor omits individualUsed. */
+export async function enrichPersonalOnDemand(
+  apiBaseUrl: string,
+  token: string,
+  snapshot: import("./types").UsageSnapshot
+): Promise<import("./types").UsageSnapshot> {
+  if (snapshot.onDemandUsedCents != null) return snapshot;
+  if (!snapshot.billingCycleStart) return snapshot;
+  const startMs = Date.parse(snapshot.billingCycleStart);
+  if (!Number.isFinite(startMs)) return snapshot;
+  const endMs = snapshot.billingCycleEnd
+    ? Math.min(Date.parse(snapshot.billingCycleEnd) || Date.now(), Date.now())
+    : Date.now();
+  try {
+    const cents = await sumPersonalOnDemandCents(apiBaseUrl, token, startMs, endMs);
+    if (cents <= 0) return snapshot;
+    return {
+      ...snapshot,
+      onDemandUsedCents: cents,
+      source: [...snapshot.source, "usageEvents:onDemand"],
+    };
+  } catch {
+    return snapshot;
+  }
 }

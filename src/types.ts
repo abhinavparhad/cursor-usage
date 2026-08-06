@@ -11,6 +11,8 @@ export type UsageSnapshot = {
   onDemandLimitCents: number | null;
   /** Provider bonus free usage beyond included, cents */
   bonusSpendCents: number | null;
+  /** This seat: plan totalSpend − included used (bonus + any overage), cents */
+  pastIncludedCents: number | null;
   /** Total planUsage spend (included + bonus), cents */
   totalSpendCents: number | null;
   /** Team pooled spend limit (Teams), cents */
@@ -38,6 +40,7 @@ export type UsagePartial = {
   onDemandUsedCents?: number;
   onDemandLimitCents?: number;
   bonusSpendCents?: number;
+  pastIncludedCents?: number;
   totalSpendCents?: number;
   teamPoolUsedCents?: number;
   teamPoolLimitCents?: number;

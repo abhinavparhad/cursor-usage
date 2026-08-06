@@ -20,7 +20,8 @@ const MAX_SAMPLES = 48;
 export function sampleFromSnapshot(snapshot: UsageSnapshot): UsageSample {
   return {
     at: snapshot.fetchedAt,
-    extraCents: snapshot.onDemandUsedCents,
+    // Prefer billable on-demand; else seat spend past included (bonus + overage)
+    extraCents: snapshot.onDemandUsedCents ?? snapshot.pastIncludedCents,
     teamCents: snapshot.teamPoolUsedCents,
     includedUsedCents: snapshot.kind === "cents" ? snapshot.used : null,
   };

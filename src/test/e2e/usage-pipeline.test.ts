@@ -51,7 +51,7 @@ test("e2e: mock GetCurrentPeriodUsage → merge → compact/expanded status", as
     const expanded = formatStatusText(snapshot, "remaining", { expanded: true });
     assert.match(expanded, /\$\(chevron-down\)/);
     assert.match(expanded, /incl/);
-    assert.match(expanded, /extra/);
+    assert.match(expanded, /on-demand/);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
   }

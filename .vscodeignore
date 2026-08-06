@@ -1,6 +1,8 @@
 .vscode/**
 src/**
 docs/**
+announce/**
+MAINTAINERS.md
 **/*.ts
 **/*.map
 tsconfig.json
@@ -9,3 +11,9 @@ src/test/**
 out/test/**
 out/scripts/**
 **/*.vsix
+# sql.js ships every wasm/asm build — only Node wasm needed at runtime
+node_modules/sql.js/**
+!node_modules/sql.js/package.json
+!node_modules/sql.js/LICENSE
+!node_modules/sql.js/dist/sql-wasm.js
+!node_modules/sql.js/dist/sql-wasm.wasm

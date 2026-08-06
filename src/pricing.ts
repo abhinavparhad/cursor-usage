@@ -35,7 +35,7 @@ export function planHint(catalog: PlanCatalog, membershipType: string | null): s
   if (!row) return undefined;
   const label = row.label ?? key;
   if (row.otherModelsIncludedUsd == null) {
-    return `Plan: ${label} ($${row.priceUsd}/mo seat) — included $ from Cursor API`;
+    return `Plan: ${label} ($${row.priceUsd}/mo seat). Included $ from Cursor API`;
   }
   return `Plan: ${label} ($${row.priceUsd}/mo, $${row.otherModelsIncludedUsd} Other Models included)`;
 }

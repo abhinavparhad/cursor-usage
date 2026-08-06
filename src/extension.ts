@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { defaultStateDbPath, readAccessToken } from "./auth";
-import { fetchAggregatedUsageRaw, fetchUsageEventsRaw, fetchUsagePartials } from "./api";
+import { enrichPersonalOnDemand, fetchAggregatedUsageRaw, fetchUsageEventsRaw, fetchUsagePartials } from "./api";
 import { evaluateAlerts, type AlertConfig } from "./alerts";
 import {
   analyzeBestPractices,
@@ -33,6 +33,8 @@ let last: UsageSnapshot | null = null;
 let lastPlanHint: string | undefined;
 let lastDelta: SpendDelta | null = null;
 let lastFindings: PracticeFinding[] = [];
+let sessionStartCents: number | null = null;
+let sessionToastShownCents = 0;
 
 function cfg() {
   const c = vscode.workspace.getConfiguration("cursorUsage");
@@ -195,6 +197,30 @@ async function maybeBestPracticeNags(
   }
 }
 
+function centsToUsdShort(c: number): string {
+  return c >= 100 ? `$${(c / 100).toFixed(0)}` : `$${(c / 100).toFixed(2)}`;
+}
+
+function maybeSessionToast(snapshot: UsageSnapshot) {
+  const current = snapshot.totalSpendCents;
+  if (current == null) return;
+  if (sessionStartCents == null) {
+    sessionStartCents = current;
+    return;
+  }
+  const spent = current - sessionStartCents;
+  if (spent <= 0) return;
+  // ponytail: toast every $5 increment, not on every poll
+  const threshold = 500;
+  const nextNotch = sessionToastShownCents + threshold;
+  if (spent >= nextNotch) {
+    sessionToastShownCents = Math.floor(spent / threshold) * threshold;
+    void vscode.window.showInformationMessage(
+      `This session: ${centsToUsdShort(spent)} spent since opening Cursor.`
+    );
+  }
+}
+
 async function refresh(context: vscode.ExtensionContext) {
   if (!bar) return;
   const c = cfg();
@@ -205,10 +231,13 @@ async function refresh(context: vscode.ExtensionContext) {
       return;
     }
     const partials = await fetchUsagePartials(c.apiBaseUrl, token, c.includedModelKey);
-    const snapshot = mergePartials(partials, { previous: last });
+    let snapshot = mergePartials(partials, { previous: last });
     if (snapshot.kind === "unknown" && !snapshot.stale) {
       bar.showError("Could not parse usage from Cursor API.");
       return;
+    }
+    if (!snapshot.stale) {
+      snapshot = await enrichPersonalOnDemand(c.apiBaseUrl, token, snapshot);
     }
 
     const sample = sampleFromSnapshot(snapshot);
@@ -230,6 +259,10 @@ async function refresh(context: vscode.ExtensionContext) {
     );
 
     if (!snapshot.stale) {
+      maybeSessionToast(snapshot);
+      const sessionSpent = (sessionStartCents != null && snapshot.totalSpendCents != null)
+        ? Math.max(0, snapshot.totalSpendCents - sessionStartCents) : null;
+      bar.setSessionCost(sessionSpent);
       await maybeAlert(context, snapshot);
       try {
         await maybeBestPracticeNags(context, token);
@@ -261,7 +294,7 @@ async function refresh(context: vscode.ExtensionContext) {
 
 function showDetails() {
   if (!last) {
-    void vscode.window.showInformationMessage("Cursor Usage: no data yet — try Refresh.");
+    void vscode.window.showInformationMessage("Cursor Usage: no data yet. Try Refresh.");
     return;
   }
   const text = formatDetailsPlain(last, lastPlanHint, lastDelta);
@@ -303,6 +336,8 @@ export function activate(context: vscode.ExtensionContext) {
         }),
         getApiBaseUrl: () => c.apiBaseUrl,
         getStateDbPath: () => c.stateDbPath,
+        getSessionCost: () => (sessionStartCents != null && last?.totalSpendCents != null)
+          ? Math.max(0, last.totalSpendCents - sessionStartCents) : null,
       });
     })
   );
@@ -416,4 +451,6 @@ export function deactivate() {
   lastPlanHint = undefined;
   lastDelta = null;
   lastFindings = [];
+  sessionStartCents = null;
+  sessionToastShownCents = 0;
 }
