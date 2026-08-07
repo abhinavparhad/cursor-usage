@@ -2,7 +2,7 @@
   "name": "cursor-usage",
   "displayName": "Cursor Usage",
   "description": "Real-time Cursor spend meter: included, on-demand, team pool, session cost, background agent tracking, and best-practice alerts.",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "publisher": "abhinavparhad",
   "author": {
     "name": "Abhinav Parhad",

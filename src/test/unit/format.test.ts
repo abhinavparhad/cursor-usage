@@ -44,7 +44,7 @@ test("progress bar fills", () => {
   assert.equal(progressBar(0.5, 10), "█████░░░░░");
 });
 
-test("glance explains included pool vs on-demand", () => {
+test("glance shows billing order and cycle", () => {
   const lines = buildGlanceLines(
     snap({
       used: 2000,
@@ -60,11 +60,7 @@ test("glance explains included pool vs on-demand", () => {
   );
   const text = lines.join("\n");
   assert.match(text, /Billing order/i);
-  assert.match(text, /\$20\.00 \/ \$20\.00/);
-  assert.match(text, /used up/i);
-  assert.match(text, /Free bonus: \$75\.00/);
-  assert.match(text, /on-demand: \$53\.00/i);
-  assert.match(text, /usage past included/i);
+  assert.match(text, /Cycle.*2026-08-05.*2026-09-05/);
 });
 
 test("compact default has bar and chevron-right", () => {
@@ -88,7 +84,7 @@ test("expanded shows incl breakdown and chevron-down", () => {
   );
   assert.match(t, /\$\(chevron-down\)/);
   assert.match(t, /incl/);
-  assert.match(t, /on-demand/);
+  assert.match(t, /billed/);
   assert.match(t, /team/);
 });
 
@@ -102,7 +98,7 @@ test("exhausted compact shows bar + extra", () => {
   assert.match(t, /\+\$125/);
 });
 
-test("exhausted compact uses past-included when no personal on-demand", () => {
+test("exhausted compact shows $0 extra when no personal on-demand", () => {
   const t = formatStatusText(
     snap({
       used: 2000,
@@ -115,12 +111,10 @@ test("exhausted compact uses past-included when no personal on-demand", () => {
     "remaining",
     { expanded: false }
   );
-  assert.match(t, /░/);
-  assert.match(t, /~\$105/);
-  assert.doesNotMatch(t, /team \$/);
+  assert.match(t, /\$0 extra/);
 });
 
-test("exhausted compact uses team pool bar when no seat extra", () => {
+test("exhausted compact shows $0 extra when no seat data at all", () => {
   const t = formatStatusText(
     snap({
       used: 2000,
@@ -133,7 +127,7 @@ test("exhausted compact uses team pool bar when no seat extra", () => {
     "remaining",
     { expanded: false }
   );
-  assert.match(t, /team \$53\.72|team \$54/);
+  assert.match(t, /\$0 extra/);
 });
 
 test("exhausted compact shows personal +extra when individualUsed present", () => {

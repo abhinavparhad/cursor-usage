@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { defaultStateDbPath, readAccessToken } from "./auth";
-import { enrichPersonalOnDemand, fetchAggregatedUsageRaw, fetchUsageEventsRaw, fetchUsagePartials } from "./api";
+import { enrichPersonalOnDemand, fetchAggregatedUsageRaw, fetchPrevCycleOnDemandCents, fetchUsageEventsRaw, fetchUsagePartials } from "./api";
 import { evaluateAlerts, type AlertConfig } from "./alerts";
 import {
   analyzeBestPractices,
@@ -33,6 +33,7 @@ let last: UsageSnapshot | null = null;
 let lastPlanHint: string | undefined;
 let lastDelta: SpendDelta | null = null;
 let lastFindings: PracticeFinding[] = [];
+let lastPrevCycleCents: number | null = null;
 let sessionStartCents: number | null = null;
 let sessionToastShownCents = 0;
 
@@ -238,6 +239,9 @@ async function refresh(context: vscode.ExtensionContext) {
     }
     if (!snapshot.stale) {
       snapshot = await enrichPersonalOnDemand(c.apiBaseUrl, token, snapshot);
+      if (lastPrevCycleCents == null) {
+        lastPrevCycleCents = await fetchPrevCycleOnDemandCents(c.apiBaseUrl, token, snapshot.billingCycleStart);
+      }
     }
 
     const sample = sampleFromSnapshot(snapshot);
@@ -338,6 +342,7 @@ export function activate(context: vscode.ExtensionContext) {
         getStateDbPath: () => c.stateDbPath,
         getSessionCost: () => (sessionStartCents != null && last?.totalSpendCents != null)
           ? Math.max(0, last.totalSpendCents - sessionStartCents) : null,
+        getPrevCycleCents: () => lastPrevCycleCents,
       });
     })
   );

@@ -318,16 +318,15 @@ export async function sumPersonalOnDemandCents(
       if (!isRecord(raw)) continue;
       const kind = str(raw.kind) ?? "";
       if (!kind.includes("USAGE_BASED") && !kind.includes("ON_DEMAND")) continue;
-      const charged = num(raw.chargedCents);
-      if (charged !== undefined) {
-        sum += charged;
-        continue;
-      }
+      // ponytail: usageBasedCosts matches Cursor's dashboard display (the actual bill).
+      // chargedCents includes internal overhead and doesn't match user's invoice.
       const ub = str(raw.usageBasedCosts);
       if (ub && ub !== "-") {
         const n = Number(ub.replace(/[^0-9.]/g, ""));
-        if (Number.isFinite(n)) sum += n * 100;
+        if (Number.isFinite(n)) { sum += n * 100; continue; }
       }
+      const charged = num(raw.chargedCents);
+      if (charged !== undefined) sum += charged;
     }
     const total = num(json.totalUsageEventsCount) ?? rows.length;
     if (page * 100 >= total || rows.length < 100) break;
@@ -359,5 +358,24 @@ export async function enrichPersonalOnDemand(
     };
   } catch {
     return snapshot;
+  }
+}
+
+/** Sum on-demand charges for the previous billing cycle. */
+export async function fetchPrevCycleOnDemandCents(
+  apiBaseUrl: string,
+  token: string,
+  currentCycleStartIso: string | null
+): Promise<number | null> {
+  if (!currentCycleStartIso) return null;
+  const cycleStartMs = Date.parse(currentCycleStartIso);
+  if (!Number.isFinite(cycleStartMs)) return null;
+  // ponytail: assume ~31 day cycle; events API will return nothing if range is wrong
+  const prevStart = cycleStartMs - 31 * 24 * 60 * 60 * 1000;
+  const prevEnd = cycleStartMs - 1;
+  try {
+    return await sumPersonalOnDemandCents(apiBaseUrl, token, prevStart, prevEnd);
+  } catch {
+    return null;
   }
 }

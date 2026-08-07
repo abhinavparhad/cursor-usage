@@ -21,7 +21,6 @@ import {
   type PracticeFinding,
 } from "./bestPractices";
 import {
-  buildGlanceLines,
   cycleCountdown,
   cycleProgressRatio,
   formatCycleDate,
@@ -41,6 +40,7 @@ type PanelDeps = {
   getApiBaseUrl: () => string;
   getStateDbPath: () => string;
   getSessionCost?: () => number | null;
+  getPrevCycleCents?: () => number | null;
 };
 
 let panel: vscode.WebviewPanel | undefined;
@@ -115,6 +115,7 @@ async function loadAndRender(
       preset,
       rangeLabel: range.label,
       sessionCostCents: deps.getSessionCost?.() ?? null,
+      prevCycleCents: deps.getPrevCycleCents?.() ?? null,
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
@@ -152,134 +153,75 @@ function meterRow(
   </div>`;
 }
 
-function summaryCard(snapshot: UsageSnapshot | null, delta: SpendDelta | null, planHint?: string): string {
+function summaryCard(snapshot: UsageSnapshot | null, delta: SpendDelta | null, planHint?: string, prevCycleCents?: number | null): string {
   if (!snapshot || snapshot.kind === "unknown") {
     return `<div class="card"><p class="muted">No period snapshot yet.</p></div>`;
   }
-  const meters: string[] = [];
 
+  const realCostCents = snapshot.onDemandUsedCents ?? 0;
+  const grossCents = snapshot.totalSpendCents ?? (snapshot.used ?? 0);
+
+  const rows: string[] = [];
+
+  // Total usage
+  if (grossCents > 0) {
+    rows.push(`<div class="kv"><span>Total usage this cycle</span><strong>${usd(grossCents)}</strong></div>`);
+  }
+
+  // Included allowance
   if (snapshot.used != null && snapshot.limit != null && snapshot.limit > 0) {
     const pct = Math.min(100, (snapshot.used / snapshot.limit) * 100);
-    meters.push(
-      meterRow(
-        "Included allowance",
-        pct,
-        `${usd(snapshot.used)} / ${usd(snapshot.limit)} (${pct.toFixed(0)}%)`,
-        "inc",
-        "Monthly included credits. Once empty, usage continues from bonus or on-demand."
-      )
-    );
+    const left = Math.max(0, snapshot.limit - snapshot.used);
+    rows.push(`<div class="meter">
+      <div class="meter-head"><span>Included allowance</span><span class="num"><strong>${usd(snapshot.used)} / ${usd(snapshot.limit)}</strong></span></div>
+      <div class="track"><div class="fill inc" style="width:${pct.toFixed(1)}%"></div></div>
+      ${left <= 0 ? `<p class="meter-hint">Used up. Usage continues from bonus or on-demand.</p>` : `<p class="meter-hint">${usd(left)} remaining</p>`}
+    </div>`);
   }
 
-  if (snapshot.pastIncludedCents != null && snapshot.pastIncludedCents > 0) {
-    meters.push(
-      meterRow(
-        "Your usage past included",
-        100,
-        usd(snapshot.pastIncludedCents),
-        "od",
-        "Your seat's spend beyond the included allowance (bonus + any overage). Not from the shared team pool."
-      )
-    );
-  }
-
-  if (snapshot.onDemandUsedCents != null) {
-    if (snapshot.onDemandLimitCents != null && snapshot.onDemandLimitCents > 0) {
-      const pct = Math.min(100, (snapshot.onDemandUsedCents / snapshot.onDemandLimitCents) * 100);
-      meters.push(
-        meterRow(
-          "Your on-demand spend",
-          pct,
-          `${usd(snapshot.onDemandUsedCents)} / ${usd(snapshot.onDemandLimitCents)} (${pct.toFixed(0)}%)`,
-          "od",
-          "Charges beyond your plan. Billed to your account this cycle."
-        )
-      );
-    } else {
-      meters.push(
-        meterRow(
-          "Your on-demand spend",
-          100,
-          usd(snapshot.onDemandUsedCents),
-          "od",
-          "Charges beyond your plan. Billed to your account this cycle."
-        )
-      );
-    }
-  }
-
+  // Free bonus
   if (snapshot.bonusSpendCents != null && snapshot.bonusSpendCents > 0) {
-    const incl = snapshot.used ?? 0;
-    const free = snapshot.bonusSpendCents;
-    const tracked = snapshot.totalSpendCents ?? incl + free;
-    const pct = tracked > 0 ? Math.min(100, (free / tracked) * 100) : 0;
-    meters.push(
-      meterRow(
-        "Free bonus",
-        pct,
-        `${usd(free)} (${pct.toFixed(0)}% of total usage)`,
-        "bonus",
-        `Promotional credits from Cursor or model providers. Not billed.`
-      )
-    );
+    rows.push(`<div class="kv"><span>Free bonus (not billed)</span><strong>${usd(snapshot.bonusSpendCents)}</strong></div>`);
   }
 
-  if (
-    snapshot.teamPoolUsedCents != null &&
-    snapshot.teamPoolLimitCents != null &&
-    snapshot.teamPoolLimitCents > 0
-  ) {
+  // On-demand (the extra bill)
+  rows.push(`<div class="kv"><span>On-demand (billed extra)</span><strong class="${realCostCents > 0 ? "od-text" : ""}">${usd(realCostCents)}</strong></div>`);
+  if (prevCycleCents != null) {
+    rows.push(`<div class="kv muted-row"><span>Last cycle on-demand</span><strong>${usd(prevCycleCents)}</strong></div>`);
+  }
+
+  // Team pool
+  if (snapshot.teamPoolUsedCents != null && snapshot.teamPoolLimitCents != null && snapshot.teamPoolLimitCents > 0) {
     const pct = Math.min(100, (snapshot.teamPoolUsedCents / snapshot.teamPoolLimitCents) * 100);
-    meters.push(
-      meterRow(
-        "Team pool (shared)",
-        pct,
-        `${usd(snapshot.teamPoolUsedCents)} / ${usd(snapshot.teamPoolLimitCents)} (${pct.toFixed(0)}%)`,
-        "team",
-        "Shared across your entire team. Every teammate sees the same number here."
-      )
-    );
+    rows.push(`<div class="meter" style="margin-top:8px">
+      <div class="meter-head"><span>Team pool (shared)</span><span class="num"><strong>${usd(snapshot.teamPoolUsedCents)} / ${usd(snapshot.teamPoolLimitCents)}</strong></span></div>
+      <div class="track"><div class="fill team" style="width:${pct.toFixed(1)}%"></div></div>
+    </div>`);
   }
-
-  if (snapshot.autoPercentUsed != null || snapshot.apiPercentUsed != null) {
-    meters.push(`<h3 class="subh">Model usage (%)</h3>`);
-  }
-  if (snapshot.autoPercentUsed != null) {
-    meters.push(
-      meterRow(
-        "Auto & Cursor models",
-        snapshot.autoPercentUsed,
-        `${snapshot.autoPercentUsed.toFixed(1)}%`,
-        "inc",
-        "Usage of Cursor's built-in models (Auto, Composer, etc.)"
-      )
-    );
-  }
-  if (snapshot.apiPercentUsed != null) {
-    meters.push(
-      meterRow(
-        "API models (Claude, GPT, etc.)",
-        snapshot.apiPercentUsed,
-        `${snapshot.apiPercentUsed.toFixed(1)}%`,
-        "od",
-        "Usage of third-party models you select manually."
-      )
-    );
-  }
-
-  const glance = buildGlanceLines(snapshot, delta);
-  if (planHint) glance.push(planHint);
 
   return `<div class="card">
-    <h2>Spend this cycle</h2>
-    ${meters.join("") || `<p class="muted">No spend meters yet.</p>`}
-    ${
-      glance.length
-        ? `<div class="notes"><h3 class="subh">At a glance</h3><ul>${glance
-            .map((n) => `<li>${esc(n)}</li>`)
-            .join("")}</ul></div>`
-        : ""
-    }
+    <h2>This cycle</h2>
+    ${rows.join("")}
+    ${planHint ? `<p class="muted" style="margin:12px 0 0;font-size:11px">${esc(planHint)}</p>` : ""}
+  </div>`;
+}
+
+function usageActivityCard(snapshot: UsageSnapshot | null, agg: AggregatedUsage): string {
+  const gross = snapshot?.totalSpendCents ?? 0;
+  const todayCents = agg.totalCostCents ?? 0;
+  return `<div class="card">
+    <p class="subh" style="margin-top:0">USAGE ACTIVITY (NOT WHAT GETS BILLED)</p>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
+      <div style="padding:10px;border:1px solid var(--border);border-radius:8px;text-align:center">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">WINDOW</div>
+        <div style="font-size:18px;font-weight:600">${usd(todayCents)}</div>
+      </div>
+      <div style="padding:10px;border:1px solid var(--border);border-radius:8px;text-align:center">
+        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">THIS CYCLE (GROSS)</div>
+        <div style="font-size:18px;font-weight:600">${usd(gross)}</div>
+      </div>
+    </div>
+    <p class="muted" style="margin:10px 0 0;font-size:11px">Shows how much Cursor is being used. Most is covered by quota.</p>
   </div>`;
 }
 
@@ -383,6 +325,7 @@ function renderHtml(args: {
   preset: RangePreset;
   rangeLabel: string;
   sessionCostCents: number | null;
+  prevCycleCents: number | null;
 }): string {
   const groups = groupModels(args.agg.models);
   const shares = modelShares(args.agg.models);
@@ -556,6 +499,8 @@ function renderHtml(args: {
   .fill.muted { background: color-mix(in srgb, var(--fg) 40%, transparent); }
   .model-name { margin-bottom: 2px; }
   .tier-note { font-size: 12px; color: var(--muted); margin: 0 0 10px; line-height: 1.5; }
+  .od-text { color: var(--od); }
+  .muted-row { font-size: 11px; opacity: 0.7; }
   .agent-split {
     margin-bottom: 12px;
     padding: 10px 14px;
@@ -568,11 +513,15 @@ function renderHtml(args: {
 </style>
 </head>
 <body>
-  <h1>Usage</h1>
-  <p class="muted">Billing cycle spend · models &amp; events: ${esc(args.rangeLabel)}${args.sessionCostCents && args.sessionCostCents > 0 ? ` · <strong>session ${usd(args.sessionCostCents)}</strong>` : ""}</p>
+  <h1>Cursor Usage</h1>
+  <p class="muted">${args.sessionCostCents && args.sessionCostCents > 0 ? `Session ${usd(args.sessionCostCents)} · ` : ""}${esc(args.rangeLabel)}</p>
 
   <div class="grid grid-2">
-    ${summaryCard(args.snapshot, args.delta, args.planHint)}
+    ${summaryCard(args.snapshot, args.delta, args.planHint, args.prevCycleCents)}
+    ${usageActivityCard(args.snapshot, args.agg)}
+  </div>
+
+  <div class="grid grid-2" style="margin-top:14px">
     ${cycleCard(args.snapshot)}
   </div>
 

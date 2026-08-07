@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0
+
+- Redesigned panel: hero "Extra cost this cycle" card shows your real bill at a glance
+- Previous cycle comparison: fetches last cycle's on-demand total for context
+- Usage activity card: window + cycle gross (clearly labeled "not what gets billed")
+- Status bar simplified: shows "$0 extra" or "+$X billed" instead of confusing past-included
+- Tooltip rewritten: leads with "Extra bill this cycle" as hero metric
+- Removed "Your usage past included" from all surfaces (was confusing duplicate of bonus)
+- Glance section trimmed to essentials (billing order, delta, cycle dates)
+
 ## 0.7.1
 
 - Session cost visible in status-bar tooltip and panel header (plus $5 toasts)
