@@ -13,3 +13,4 @@ smoke-output*.txt
 *.key
 credentials.json
 .ovsx-token
+announce/

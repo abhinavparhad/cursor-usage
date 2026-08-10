@@ -19,13 +19,23 @@ import {
   type UsageSample,
 } from "./history";
 import { loadCatalog, planHint } from "./pricing";
+import { clearAdminApiKey, classifyModelSpeed, fetchAdminUsageEvents, getAdminApiKey } from "./adminApi";
+import { openAdminPanel, promptAndSaveAdminKey } from "./adminPanel";
 import { openUsagePanel } from "./panel";
+import {
+  advanceWatermark,
+  formatSpeedHitsToast,
+  newSpeedHits,
+} from "./speedAlerts";
 import { UsageStatusBar } from "./statusBar";
 import type { DisplayFormat, UsageSnapshot } from "./types";
 
 const STATE_FIRED = "cursorUsage.firedAlerts";
 const STATE_HISTORY = "cursorUsage.sampleHistory";
 const STATE_BP_FIRED = "cursorUsage.bpFired";
+const STATE_SPEED_WM = "cursorUsage.speedWatermarkMs";
+const STATE_ADMIN_SPEED_WM = "cursorUsage.adminSpeedWatermarkMs";
+const STATE_ADMIN_SPEED_LAST = "cursorUsage.adminSpeedLastRunMs";
 
 let bar: UsageStatusBar | undefined;
 let timer: NodeJS.Timeout | undefined;
@@ -57,6 +67,7 @@ function cfg() {
     deltaWindowHours: Math.max(0.25, c.get<number>("deltaWindowHours", 1)),
     bestPracticesEnabled: c.get<boolean>("bestPracticesEnabled", true),
     bpWarnFast: c.get<boolean>("bpWarnFast", true),
+    bpWarnMax: c.get<boolean>("bpWarnMax", true),
     bpWarnLongChat: c.get<boolean>("bpWarnLongChat", true),
     bpLongChatMaxRequests: c.get<number>("bpLongChatMaxRequests", 30),
     bpLongChatMaxHours: c.get<number>("bpLongChatMaxHours", 24),
@@ -66,6 +77,12 @@ function cfg() {
     bpPremiumSharePercent: c.get<number>("bpPremiumSharePercent", 40),
     bpLookbackHours: Math.max(1, c.get<number>("bpLookbackHours", 24)),
     bpNotify: c.get<boolean>("bpNotify", true),
+    speedModelAlerts: c.get<boolean>("speedModelAlerts", true),
+    adminSpeedModelAlerts: c.get<boolean>("adminSpeedModelAlerts", true),
+    adminSpeedAlertIntervalMinutes: Math.max(
+      5,
+      c.get<number>("adminSpeedAlertIntervalMinutes", 10)
+    ),
   };
 }
 
@@ -74,6 +91,7 @@ function practiceCfg(): PracticeConfig {
   return {
     enabled: c.bestPracticesEnabled,
     warnFast: c.bpWarnFast,
+    warnMax: c.bpWarnMax,
     warnLongChat: c.bpWarnLongChat,
     longChatMaxRequests: c.bpLongChatMaxRequests,
     longChatMaxHours: c.bpLongChatMaxHours,
@@ -152,26 +170,41 @@ async function maybeBestPracticeNags(
 ) {
   const notify = opts.notify !== false;
   const c = cfg();
-  if (!c.bestPracticesEnabled) {
+  const now = Date.now();
+  const start = now - c.bpLookbackHours * 3_600_000;
+
+  if (!c.bestPracticesEnabled && !(c.speedModelAlerts && (c.bpWarnFast || c.bpWarnMax))) {
     lastFindings = [];
     bar?.setFindingCount(0);
     return;
   }
-  const now = Date.now();
-  const start = now - c.bpLookbackHours * 3_600_000;
+
   const raw = await fetchUsageEventsRaw(c.apiBaseUrl, token, start, now, 1, 200);
   const practiceEvents = parsePracticeEvents(raw);
-  lastFindings = analyzeBestPractices(practiceEvents, practiceCfg());
-  bar?.setFindingCount(lastFindings.length);
 
-  if (!notify || !c.bpNotify || lastFindings.length === 0) return;
+  if (c.bestPracticesEnabled) {
+    lastFindings = analyzeBestPractices(practiceEvents, practiceCfg());
+    bar?.setFindingCount(lastFindings.length);
+  } else {
+    lastFindings = [];
+    bar?.setFindingCount(0);
+  }
 
+  // ASAP fast/max: toast on new events since watermark (not once-per-day)
+  if (notify && c.speedModelAlerts && (c.bpWarnFast || c.bpWarnMax)) {
+    await maybePersonalSpeedToasts(context, practiceEvents);
+  }
+
+  if (!c.bestPracticesEnabled || !notify || !c.bpNotify || lastFindings.length === 0) return;
+
+  // Once/day sticky for non-speed rules (speed already toasted above)
   const day = practiceDayKey(now);
   const fired = new Set(context.globalState.get<string[]>(STATE_BP_FIRED, []));
   const todays = [...fired].filter((k) => k.endsWith(`:${day}`));
   const firedToday = new Set(todays);
 
   const toShow = lastFindings.filter((f) => {
+    if (f.rule === "fast" || f.rule === "max") return false; // handled by speed toasts
     const id = `${f.key}:${day}`;
     if (!opts.force && firedToday.has(id)) return false;
     if (!opts.force) firedToday.add(id);
@@ -188,7 +221,7 @@ async function maybeBestPracticeNags(
     toShow.map((f, i) => `${i + 1}. ${f.title}\n${f.message}`).join("\n\n") +
     `\n\nThis dialog stays open until you click a button.`;
   const choice = await stickyWarning(
-    `Cursor Usage: ${toShow.length} best-practice issue(s)`,
+    `Cursor Usage: ${toShow.length} anomal${toShow.length === 1 ? "y" : "ies"}`,
     detail,
     "Open Panel",
     "Close"
@@ -197,6 +230,102 @@ async function maybeBestPracticeNags(
     void vscode.commands.executeCommand("cursorUsage.openPanel");
   }
 }
+
+async function maybePersonalSpeedToasts(
+  context: vscode.ExtensionContext,
+  events: { timestamp: number; model: string }[]
+) {
+  const c = cfg();
+  const watermark = context.globalState.get<number>(STATE_SPEED_WM, 0);
+  const next = advanceWatermark(events, watermark);
+  if (watermark === 0) {
+    // Bootstrap: don't spam historical hits on first install
+    await context.globalState.update(STATE_SPEED_WM, next || Date.now());
+    return;
+  }
+  const hits = newSpeedHits(events, watermark, {
+    warnFast: c.bpWarnFast,
+    warnMax: c.bpWarnMax,
+  });
+  await context.globalState.update(STATE_SPEED_WM, next);
+  if (!hits.length) return;
+  const detail = formatSpeedHitsToast(hits);
+  void vscode.window
+    .showWarningMessage(
+      `Cursor Usage: ${hits[0].kind.toUpperCase()} — ${hits[0].model}${hits.length > 1 ? ` (+${hits.length - 1})` : ""}`,
+      "Open Panel",
+      "Dismiss"
+    )
+    .then((choice) => {
+      if (choice === "Open Panel") {
+        void vscode.commands.executeCommand("cursorUsage.openPanel");
+      }
+    });
+  void vscode.window.setStatusBarMessage(`Fast/Max: ${detail.split("\n")[0]}`, 8000);
+}
+
+/** Team watch: 1 Admin API page every N minutes when key present. */
+async function maybeAdminSpeedAlerts(context: vscode.ExtensionContext) {
+  const c = cfg();
+  if (!c.adminSpeedModelAlerts) return;
+  if (!c.bpWarnFast && !c.bpWarnMax) return;
+  const key = await getAdminApiKey(context.secrets);
+  if (!key) return;
+
+  const now = Date.now();
+  const lastRun = context.globalState.get<number>(STATE_ADMIN_SPEED_LAST, 0);
+  const intervalMs = c.adminSpeedAlertIntervalMinutes * 60_000;
+  if (now - lastRun < intervalMs) return;
+  await context.globalState.update(STATE_ADMIN_SPEED_LAST, now);
+
+  try {
+    const start = now - Math.max(2 * 60 * 60_000, intervalMs * 2);
+    const { events } = await fetchAdminUsageEvents(key, start, now, {
+      maxPages: 1,
+      pageSize: 100,
+    });
+    const watermark = context.globalState.get<number>(STATE_ADMIN_SPEED_WM, 0);
+    const next = advanceWatermark(events, watermark);
+    if (watermark === 0) {
+      await context.globalState.update(STATE_ADMIN_SPEED_WM, next || now);
+      return;
+    }
+    const hits = newSpeedHits(
+      events.map((e) => ({
+        timestamp: e.timestamp,
+        model: e.model,
+        email: e.email,
+      })),
+      watermark,
+      { warnFast: c.bpWarnFast, warnMax: c.bpWarnMax }
+    ).filter((h) => {
+      // Defense: only alert when classify agrees (same buckets as Admin UI)
+      const cls = classifyModelSpeed(h.model);
+      return cls === "fast" || cls === "max";
+    });
+    await context.globalState.update(STATE_ADMIN_SPEED_WM, next);
+    if (!hits.length) return;
+    const detail = formatSpeedHitsToast(hits);
+    void vscode.window
+      .showWarningMessage(
+        `Team: ${hits.length} new fast/max request(s)`,
+        { modal: false },
+        "Open Admin",
+        "Dismiss"
+      )
+      .then((choice) => {
+        if (choice === "Open Admin") {
+          void vscode.commands.executeCommand("cursorUsage.openAdminPanel");
+        }
+      });
+    void vscode.window.setStatusBarMessage(`Team Fast/Max — ${detail.split("\n")[0]}`, 10_000);
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // Soft-fail: rate limits shouldn't break personal refresh
+    void vscode.window.setStatusBarMessage(`Team speed watch skipped (${msg.slice(0, 60)})`, 5000);
+  }
+}
+
 
 function centsToUsdShort(c: number): string {
   return c >= 100 ? `$${(c / 100).toFixed(0)}` : `$${(c / 100).toFixed(2)}`;
@@ -273,10 +402,11 @@ async function refresh(context: vscode.ExtensionContext) {
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         void vscode.window.setStatusBarMessage(
-          `Cursor Usage: best-practice scan failed (${msg})`,
+          `Cursor Usage: anomaly scan failed (${msg})`,
           5000
         );
       }
+      void maybeAdminSpeedAlerts(context);
     }
   } catch (e) {
     const msg = e instanceof Error ? e.message : "refresh failed";
@@ -343,7 +473,36 @@ export function activate(context: vscode.ExtensionContext) {
         getSessionCost: () => (sessionStartCents != null && last?.totalSpendCents != null)
           ? Math.max(0, last.totalSpendCents - sessionStartCents) : null,
         getPrevCycleCents: () => lastPrevCycleCents,
+        openAdmin: () => {
+          void vscode.commands.executeCommand("cursorUsage.openAdminPanel");
+        },
       });
+    })
+  );
+
+  context.subscriptions.push(
+    vscode.commands.registerCommand("cursorUsage.openAdminPanel", async () => {
+      await openAdminPanel({
+        secrets: context.secrets,
+        getCycleStartMs: () => {
+          const s = last?.billingCycleStart;
+          if (!s) return null;
+          const ms = Date.parse(s);
+          return Number.isFinite(ms) ? ms : null;
+        },
+      });
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("cursorUsage.setAdminApiKey", async () => {
+      const ok = await promptAndSaveAdminKey(context.secrets);
+      if (ok) void vscode.commands.executeCommand("cursorUsage.openAdminPanel");
+    })
+  );
+  context.subscriptions.push(
+    vscode.commands.registerCommand("cursorUsage.clearAdminApiKey", async () => {
+      await clearAdminApiKey(context.secrets);
+      void vscode.window.showInformationMessage("Cursor Usage: admin API key cleared.");
     })
   );
 
@@ -389,8 +548,11 @@ export function activate(context: vscode.ExtensionContext) {
     vscode.commands.registerCommand("cursorUsage.resetAlerts", async () => {
       await context.globalState.update(STATE_FIRED, []);
       await context.globalState.update(STATE_BP_FIRED, []);
+      await context.globalState.update(STATE_SPEED_WM, 0);
+      await context.globalState.update(STATE_ADMIN_SPEED_WM, 0);
+      await context.globalState.update(STATE_ADMIN_SPEED_LAST, 0);
       void vscode.window.showInformationMessage(
-        "Cursor Usage: alert memory cleared. Refresh or Check Best Practices to see toasts again."
+        "Cursor Usage: alert memory cleared. Refresh or Check Anomalies to see toasts again."
       );
       void refresh(context);
     })
@@ -408,7 +570,7 @@ export function activate(context: vscode.ExtensionContext) {
       await maybeBestPracticeNags(context, token, { force: true, notify: false });
       if (lastFindings.length === 0) {
         void vscode.window.showInformationMessage(
-          `Best practices: no issues in the last ${c.bpLookbackHours}h of account usage (all chats).`
+          `Anomalies: no issues in the last ${c.bpLookbackHours}h of account usage (all chats).`
         );
       } else {
         const detail =
@@ -418,7 +580,7 @@ export function activate(context: vscode.ExtensionContext) {
             .join("\n\n") +
           `\n\nThis dialog stays open until you click a button.`;
         const choice = await stickyWarning(
-          `Found ${lastFindings.length} best-practice issue(s)`,
+          `Found ${lastFindings.length} anomal${lastFindings.length === 1 ? "y" : "ies"}`,
           detail,
           "Open Panel",
           "Close"

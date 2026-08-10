@@ -18,7 +18,9 @@ npm run package
 export OVSX_TOKEN=...
 npx ovsx create-namespace abhinavparhad -p "$OVSX_TOKEN"   # once
 npm run package
-npx ovsx publish cursor-usage-0.6.2.vsix -p "$OVSX_TOKEN"
+npx ovsx publish cursor-usage-$npm_package_version.vsix -p "$OVSX_TOKEN"
 ```
 
 Extension id: `abhinavparhad.cursor-usage`
+
+Open VSX: https://open-vsx.org/extension/abhinavparhad/cursor-usage

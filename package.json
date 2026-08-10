@@ -1,8 +1,8 @@
 {
   "name": "cursor-usage",
   "displayName": "Cursor Usage",
-  "description": "Real-time Cursor spend meter: included, on-demand, team pool, session cost, background agent tracking, and best-practice alerts.",
-  "version": "0.8.0",
+  "description": "Real-time Cursor spend meter + optional team Admin dashboard (leaderboard, alerts, user drill-down).",
+  "version": "0.11.3",
   "publisher": "abhinavparhad",
   "author": {
     "name": "Abhinav Parhad",
@@ -10,6 +10,13 @@
   },
   "homepage": "https://www.linkedin.com/in/abhinavparhad/",
   "qna": "https://www.linkedin.com/in/abhinavparhad/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abhinavparhad/cursor-usage.git"
+  },
+  "bugs": {
+    "url": "https://github.com/abhinavparhad/cursor-usage/issues"
+  },
   "license": "MIT",
   "keywords": [
     "cursor",
@@ -68,11 +75,23 @@
       },
       {
         "command": "cursorUsage.checkBestPractices",
-        "title": "Cursor Usage: Check Best Practices"
+        "title": "Cursor Usage: Check Anomalies"
       },
       {
         "command": "cursorUsage.resetAlerts",
         "title": "Cursor Usage: Reset Alert State"
+      },
+      {
+        "command": "cursorUsage.openAdminPanel",
+        "title": "Cursor Usage: Open Admin Panel"
+      },
+      {
+        "command": "cursorUsage.setAdminApiKey",
+        "title": "Cursor Usage: Set Admin API Key"
+      },
+      {
+        "command": "cursorUsage.clearAdminApiKey",
+        "title": "Cursor Usage: Clear Admin API Key"
       }
     ],
     "configuration": {
@@ -126,7 +145,7 @@
         "cursorUsage.lockView": {
           "type": "boolean",
           "default": false,
-          "description": "Pin view — click will not toggle expand/collapse."
+          "description": "Pin view \u2014 click will not toggle expand/collapse."
         },
         "cursorUsage.alertsEnabled": {
           "type": "boolean",
@@ -176,7 +195,28 @@
         "cursorUsage.bpWarnFast": {
           "type": "boolean",
           "default": true,
-          "description": "Warn on -fast model variants (same quality, ~2.4–2.7× cost)."
+          "description": "Warn on -fast model variants (same quality, ~2.4\u20132.7\u00d7 cost)."
+        },
+        "cursorUsage.bpWarnMax": {
+          "type": "boolean",
+          "default": true,
+          "description": "Warn on -max / sol-max model variants (expensive escalations)."
+        },
+        "cursorUsage.speedModelAlerts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Toast as soon as YOUR account uses a fast/max model (checked each poll)."
+        },
+        "cursorUsage.adminSpeedModelAlerts": {
+          "type": "boolean",
+          "default": true,
+          "description": "Toast when any teammate uses fast/max (needs Admin API key). Uses 1 API page per interval."
+        },
+        "cursorUsage.adminSpeedAlertIntervalMinutes": {
+          "type": "number",
+          "default": 10,
+          "minimum": 5,
+          "description": "How often to check the team for new fast/max events (minutes). Higher = fewer Admin API calls."
         },
         "cursorUsage.bpWarnLongChat": {
           "type": "boolean",
@@ -213,6 +253,12 @@
           "default": 40,
           "minimum": 10,
           "maximum": 100
+        },
+        "cursorUsage.adminAlertOndemandUsd": {
+          "type": "number",
+          "default": 100,
+          "minimum": 0,
+          "description": "Admin panel: highlight teammates whose on-demand spend reaches this USD. 0 = disable banner."
         }
       }
     }
@@ -223,7 +269,7 @@
     "test": "npm run compile && mkdir -p out/test/fixtures && cp src/test/fixtures/period-usage.json src/test/fixtures/state.vscdb out/test/fixtures/ && node --test $(find out/test -name '*.test.js')",
     "fixture:db": "node src/test/fixtures/make-state-db.mjs",
     "live-smoke": "npm run compile && node out/scripts/live-smoke.js",
-    "package": "vsce package --allow-missing-repository",
+    "package": "vsce package",
     "publish:ovsx": "ovsx publish cursor-usage-$npm_package_version.vsix -p \"$OVSX_TOKEN\"",
     "vscode:prepublish": "npm run compile"
   },

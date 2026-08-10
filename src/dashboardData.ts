@@ -19,7 +19,47 @@ export type UsageEventRow = {
   tokens: number;
   costLabel: string;
   chargedCents: number | null;
+  /** tokenUsage.totalCents — usage value (not always billed). */
+  usageCents: number;
+  conversationId: string | null;
   isHeadless: boolean;
+  /** Present on Admin API team events when available. */
+  email?: string | null;
+};
+
+export type DailySpendPoint = {
+  dayKey: string; // YYYY-MM-DD UTC
+  label: string; // e.g. Wed 11
+  spendCents: number;
+  requests: number;
+  costPerReqCents: number; // 0 if no requests
+  /** Highest-cost chat that day (if conversationId present). */
+  topChatId: string | null;
+  topChatCents: number;
+};
+
+export type ChatSpendPoint = {
+  conversationId: string;
+  label: string;
+  spendCents: number;
+  requests: number;
+  models: string[];
+  lastTs: number;
+};
+
+/** One day of chat-stacked spend (X=date like daily spend). */
+export type ChatDailyStackDay = {
+  dayKey: string;
+  label: string;
+  totalCents: number;
+  /** Bottom → top in the stack. */
+  segments: { conversationId: string; spendCents: number }[];
+};
+
+export type ChatDailyStackedSeries = {
+  days: ChatDailyStackDay[];
+  /** Legend order: top chats then optional "__other__". */
+  chatIds: string[];
 };
 
 export type AggregatedUsage = {
@@ -160,6 +200,7 @@ export function parseEvents(json: unknown): EventsPage {
 
     const usageBased = str(raw.usageBasedCosts);
     const charged = raw.chargedCents != null ? num(raw.chargedCents) : null;
+    const usageCents = num(tu.totalCents);
     let costLabel = "-";
     if (usageBased && usageBased !== "-") costLabel = usageBased.startsWith("$") ? `US${usageBased}` : usageBased;
     else if (typeLabel === "On-Demand" && charged != null && charged > 0) {
@@ -174,6 +215,8 @@ export function parseEvents(json: unknown): EventsPage {
       tokens,
       costLabel,
       chargedCents: charged,
+      usageCents,
+      conversationId: str(raw.conversationId) || null,
       isHeadless: raw.isHeadless === true,
     });
   }
@@ -259,6 +302,319 @@ export function agentCostSplit(events: UsageEventRow[]): {
     }
   }
   return { agentCostCents, agentTokens, agentRequests, interactiveCostCents, interactiveTokens, interactiveRequests };
+}
+
+/** Bucket events into UTC days for the daily spend chart. */
+export function buildDailySpendSeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number
+): DailySpendPoint[] {
+  const byDay = new Map<
+    string,
+    { spendCents: number; requests: number; byChat: Map<string, number> }
+  >();
+  const startDay = utcDayStart(startMs);
+  const endDay = utcDayStart(endMs);
+
+  for (let t = startDay; t <= endDay; t += 86_400_000) {
+    byDay.set(dayKey(t), { spendCents: 0, requests: 0, byChat: new Map() });
+  }
+
+  for (const e of events) {
+    if (!Number.isFinite(e.timestamp) || e.timestamp < startMs || e.timestamp > endMs) continue;
+    const key = dayKey(e.timestamp);
+    const row = byDay.get(key) ?? { spendCents: 0, requests: 0, byChat: new Map() };
+    const cost = e.usageCents > 0 ? e.usageCents : e.chargedCents ?? 0;
+    row.spendCents += cost;
+    row.requests += 1;
+    if (e.conversationId) {
+      row.byChat.set(e.conversationId, (row.byChat.get(e.conversationId) ?? 0) + cost);
+    }
+    byDay.set(key, row);
+  }
+
+  return [...byDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, v]) => {
+      let topChatId: string | null = null;
+      let topChatCents = 0;
+      for (const [id, c] of v.byChat) {
+        if (c > topChatCents) {
+          topChatCents = c;
+          topChatId = id;
+        }
+      }
+      return {
+        dayKey: key,
+        label: dayLabel(key),
+        spendCents: v.spendCents,
+        requests: v.requests,
+        costPerReqCents: v.requests > 0 ? v.spendCents / v.requests : 0,
+        topChatId,
+        topChatCents,
+      };
+    });
+}
+
+/** Top chats by usage cost in the window. */
+export function buildChatSpendSeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  limit = 12
+): ChatSpendPoint[] {
+  const byChat = new Map<
+    string,
+    { spendCents: number; requests: number; models: Set<string>; lastTs: number }
+  >();
+  for (const e of events) {
+    if (!Number.isFinite(e.timestamp) || e.timestamp < startMs || e.timestamp > endMs) continue;
+    const id = e.conversationId || `no-chat:${dayKey(e.timestamp)}`;
+    const row = byChat.get(id) ?? {
+      spendCents: 0,
+      requests: 0,
+      models: new Set<string>(),
+      lastTs: 0,
+    };
+    const cost = e.usageCents > 0 ? e.usageCents : e.chargedCents ?? 0;
+    row.spendCents += cost;
+    row.requests += 1;
+    row.models.add(displayModelName(e.model));
+    row.lastTs = Math.max(row.lastTs, e.timestamp);
+    byChat.set(id, row);
+  }
+
+  return [...byChat.entries()]
+    .map(([conversationId, v]) => ({
+      conversationId,
+      label: shortChatLabel(conversationId),
+      spendCents: v.spendCents,
+      requests: v.requests,
+      models: [...v.models].slice(0, 3),
+      lastTs: v.lastTs,
+    }))
+    .sort((a, b) => b.spendCents - a.spendCents)
+    .slice(0, limit);
+}
+
+/**
+ * Daily series keyed by an id (chat, model, …): X = UTC day, Y = cost per key.
+ * Top `topN` keys kept; rest rolled into "__other__".
+ */
+export function buildDailyKeyedSeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  keyOf: (e: UsageEventRow) => string,
+  topN = 6
+): ChatDailyStackedSeries {
+  const startDay = utcDayStart(startMs);
+  const endDay = utcDayStart(endMs);
+  const byDay = new Map<string, Map<string, number>>();
+  const totals = new Map<string, number>();
+
+  for (let t = startDay; t <= endDay; t += 86_400_000) {
+    byDay.set(dayKey(t), new Map());
+  }
+
+  for (const e of events) {
+    if (!Number.isFinite(e.timestamp) || e.timestamp < startMs || e.timestamp > endMs) continue;
+    const id = keyOf(e);
+    if (!id) continue;
+    const cost = e.usageCents > 0 ? e.usageCents : e.chargedCents ?? 0;
+    if (cost <= 0) continue;
+    const key = dayKey(e.timestamp);
+    const day = byDay.get(key) ?? new Map();
+    day.set(id, (day.get(id) ?? 0) + cost);
+    byDay.set(key, day);
+    totals.set(id, (totals.get(id) ?? 0) + cost);
+  }
+
+  const topIds = [...totals.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, Math.max(1, topN))
+    .map(([id]) => id);
+  const topSet = new Set(topIds);
+  const hasOther = [...totals.keys()].some((id) => !topSet.has(id));
+  const chatIds = hasOther ? [...topIds, "__other__"] : topIds;
+
+  const days: ChatDailyStackDay[] = [...byDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([key, dayMap]) => {
+      const segMap = new Map<string, number>();
+      for (const [id, cents] of dayMap) {
+        const bucket = topSet.has(id) ? id : "__other__";
+        segMap.set(bucket, (segMap.get(bucket) ?? 0) + cents);
+      }
+      const segments = chatIds
+        .map((id) => ({ conversationId: id, spendCents: segMap.get(id) ?? 0 }))
+        .filter((s) => s.spendCents > 0);
+      const totalCents = segments.reduce((s, x) => s + x.spendCents, 0);
+      return { dayKey: key, label: dayLabel(key), totalCents, segments };
+    });
+
+  return { days, chatIds };
+}
+
+/** Daily stacked spend by chat. */
+export function buildChatDailyStackedSeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  topN = 6
+): ChatDailyStackedSeries {
+  return buildDailyKeyedSeries(
+    events,
+    startMs,
+    endMs,
+    (e) => e.conversationId || `no-chat:${dayKey(e.timestamp)}`,
+    topN
+  );
+}
+
+/** Daily spend by model (for cost-spike-by-model view). */
+export function buildModelDailySeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  topN = 6
+): ChatDailyStackedSeries {
+  return buildDailyKeyedSeries(
+    events,
+    startMs,
+    endMs,
+    (e) => displayModelName(e.model) || "unknown",
+    topN
+  );
+}
+
+/** Daily spend by chat×model pair (which chat + which model drove cost). */
+export function buildChatModelPairDailySeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  topN = 6
+): ChatDailyStackedSeries {
+  return buildDailyKeyedSeries(
+    events,
+    startMs,
+    endMs,
+    (e) => {
+      const chat = e.conversationId || `no-chat:${dayKey(e.timestamp)}`;
+      const model = displayModelName(e.model) || "unknown";
+      return `${chat}\t${model}`;
+    },
+    topN
+  );
+}
+
+/** Top models by usage cost in the window (ranking table). */
+export function buildModelSpendSeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  limit = 12
+): ChatSpendPoint[] {
+  const byModel = new Map<
+    string,
+    { spendCents: number; requests: number; lastTs: number }
+  >();
+  for (const e of events) {
+    if (!Number.isFinite(e.timestamp) || e.timestamp < startMs || e.timestamp > endMs) continue;
+    const id = displayModelName(e.model) || "unknown";
+    const row = byModel.get(id) ?? { spendCents: 0, requests: 0, lastTs: 0 };
+    const cost = e.usageCents > 0 ? e.usageCents : e.chargedCents ?? 0;
+    row.spendCents += cost;
+    row.requests += 1;
+    row.lastTs = Math.max(row.lastTs, e.timestamp);
+    byModel.set(id, row);
+  }
+  return [...byModel.entries()]
+    .map(([model, v]) => ({
+      conversationId: model,
+      label: model,
+      spendCents: v.spendCents,
+      requests: v.requests,
+      models: [model],
+      lastTs: v.lastTs,
+    }))
+    .sort((a, b) => b.spendCents - a.spendCents)
+    .slice(0, limit);
+}
+
+/** Top chat×model pairs by cost. */
+export function buildChatModelPairSpendSeries(
+  events: UsageEventRow[],
+  startMs: number,
+  endMs: number,
+  limit = 12
+): ChatSpendPoint[] {
+  const byPair = new Map<
+    string,
+    { spendCents: number; requests: number; lastTs: number; model: string; chat: string }
+  >();
+  for (const e of events) {
+    if (!Number.isFinite(e.timestamp) || e.timestamp < startMs || e.timestamp > endMs) continue;
+    const chat = e.conversationId || `no-chat:${dayKey(e.timestamp)}`;
+    const model = displayModelName(e.model) || "unknown";
+    const id = `${chat}\t${model}`;
+    const row = byPair.get(id) ?? {
+      spendCents: 0,
+      requests: 0,
+      lastTs: 0,
+      model,
+      chat,
+    };
+    const cost = e.usageCents > 0 ? e.usageCents : e.chargedCents ?? 0;
+    row.spendCents += cost;
+    row.requests += 1;
+    row.lastTs = Math.max(row.lastTs, e.timestamp);
+    byPair.set(id, row);
+  }
+  return [...byPair.entries()]
+    .map(([id, v]) => ({
+      conversationId: id,
+      label: `${shortChatLabel(v.chat)} · ${v.model}`,
+      spendCents: v.spendCents,
+      requests: v.requests,
+      models: [v.model],
+      lastTs: v.lastTs,
+    }))
+    .sort((a, b) => b.spendCents - a.spendCents)
+    .slice(0, limit);
+}
+
+/** Split pair key "chatId\\tmodel" → parts. */
+export function splitChatModelPairKey(id: string): { chatId: string; model: string } | null {
+  const i = id.indexOf("\t");
+  if (i <= 0) return null;
+  return { chatId: id.slice(0, i), model: id.slice(i + 1) };
+}
+
+export function shortChatLabel(id: string): string {
+  if (id === "__other__") return "Other";
+  if (id.startsWith("no-chat:")) return `Ungrouped · ${id.slice(8)}`;
+  if (id.length <= 12) return id;
+  return `${id.slice(0, 8)}…${id.slice(-4)}`;
+}
+
+function utcDayStart(ms: number): number {
+  const d = new Date(ms);
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+}
+
+function dayKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function dayLabel(key: string): string {
+  const t = Date.parse(`${key}T00:00:00.000Z`);
+  return new Date(t).toLocaleDateString("en-US", {
+    weekday: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 /** Split models into Cursor (tier 2) vs Other (tier 1), fallback by name heuristics */

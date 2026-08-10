@@ -16,6 +16,8 @@ export type PracticeConfig = {
   enabled: boolean;
   /** Rule 1: never use -fast variants */
   warnFast: boolean;
+  /** Alert on -max / sol-max style models */
+  warnMax: boolean;
   /** Rule 4: long chats (many turns or >24h) */
   warnLongChat: boolean;
   longChatMaxRequests: number;
@@ -29,7 +31,7 @@ export type PracticeConfig = {
 };
 
 export type PracticeFinding = {
-  rule: "fast" | "longChat" | "expensiveShort" | "premiumHeavy";
+  rule: "fast" | "max" | "longChat" | "expensiveShort" | "premiumHeavy";
   /** Dedupe key (include day stamp externally) */
   key: string;
   title: string;
@@ -58,12 +60,24 @@ export function isFastModel(model: string): boolean {
   return /(-fast)(\b|$)/i.test(model) || /fast$/i.test(model);
 }
 
+/** Max / sol-max style escalations (not the word "maximum"). */
+export function isMaxModel(model: string): boolean {
+  const m = model.toLowerCase();
+  return /(^|[-_])max(\b|$)/i.test(m) || /max$/i.test(m);
+}
+
+export function speedKind(model: string): "fast" | "max" | null {
+  if (isFastModel(model)) return "fast";
+  if (isMaxModel(model)) return "max";
+  return null;
+}
+
 /** Heavy / escalate-only models (not default / composer-2.5). */
 export function isPremiumModel(model: string): boolean {
   const m = model.toLowerCase();
   if (m === "default" || m === "auto" || m.startsWith("auto-")) return false;
   if (m === "composer-2.5" || m === "composer-2") return false;
-  if (isFastModel(m)) return true; // fast is always a smell
+  if (isFastModel(m) || isMaxModel(m)) return true;
   return (
     m.includes("opus") ||
     m.includes("thinking") ||
@@ -112,6 +126,20 @@ export function analyzeBestPractices(
         title: "Avoid -fast models",
         message: `${fast.length} request(s) used a -fast variant (${models}). Same quality as non-fast, ~2.4–2.7× cost. Switch off -fast in the model picker.`,
         count: fast.length,
+      });
+    }
+  }
+
+  if (cfg.warnMax) {
+    const max = events.filter((e) => isMaxModel(e.model));
+    if (max.length > 0) {
+      const models = [...new Set(max.map((e) => e.model))].slice(0, 3).join(", ");
+      findings.push({
+        rule: "max",
+        key: "bp:max",
+        title: "Max model in use",
+        message: `${max.length} request(s) used a -max variant (${models}). Max is for hard escalations only — default/composer first.`,
+        count: max.length,
       });
     }
   }

@@ -99,7 +99,7 @@ export class UsageStatusBar {
     const tip = new vscode.MarkdownString(
       formatTooltipMarkdown(snapshot, this.lastPlanHint, this.lastDelta, this.sessionCostCents) +
         (this.findingCount > 0
-          ? `\n\n_$(bell) ${this.findingCount} best-practice issue(s). Click panel or run **Check Best Practices**._`
+          ? `\n\n_$(bell) ${this.findingCount} anomal${this.findingCount === 1 ? "y" : "ies"}. Open panel → Anomalies, or run **Check Anomalies**._`
           : "")
     );
     tip.isTrusted = false;
