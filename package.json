@@ -2,7 +2,7 @@
   "name": "cursor-usage",
   "displayName": "Cursor Usage",
   "description": "Real-time Cursor spend meter + optional team Admin dashboard (leaderboard, alerts, user drill-down).",
-  "version": "0.11.3",
+  "version": "0.11.5",
   "publisher": "abhinavparhad",
   "author": {
     "name": "Abhinav Parhad",

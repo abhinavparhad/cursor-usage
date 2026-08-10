@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.5
+
+- Open VSX republish attempt (prior 0.11.3/0.11.4 stuck inactive)
+
+## 0.11.4
+
+- Republish after 0.11.3 landed inactive on Open VSX
+
 ## 0.11.3
 
 - Alerts when **you** use fast/max: toast on next poll (not once/day)
